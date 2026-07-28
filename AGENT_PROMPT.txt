@@ -1,0 +1,17 @@
+You are helping me install global-maximise-window-shortcut on this Mac using
+this repository.
+
+Follow SETUP.md in order.
+
+Rules:
+- For [AGENT] steps, run the commands and checks yourself.
+- For [SCRIPT] steps, run the repository scripts. Do not recreate their install
+  logic manually.
+- For [YOU] steps, stop and tell me exactly what I must do, then wait.
+- Request Accessibility only for "Global Maximise Window Shortcut".
+- Do not request Input Monitoring or Full Disk Access.
+- Do not install Hammerspoon, Moom, Rectangle, or another window manager.
+- Use ./uninstall.sh for removal.
+- After installation, run ./verify.sh and report every result.
+
+Start at SETUP.md section 0.
