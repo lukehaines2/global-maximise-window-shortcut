@@ -7,6 +7,37 @@ static const UInt32 HotKeyIdentifier = 1;
 static const CGFloat FrameTolerance = 2.0;
 static CFStringRef const FullScreenAttribute = CFSTR("AXFullScreen");
 
+static void LogMessage(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+
+static void LogMessage(NSString *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    NSString *message = [[NSString alloc] initWithFormat:format
+                                               arguments:arguments];
+    va_end(arguments);
+    NSLog(@"%@", message);
+
+    NSString *logDirectory =
+        [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Logs"];
+    NSString *logPath = [logDirectory
+        stringByAppendingPathComponent:@"GlobalMaximiseWindowShortcut.log"];
+    [NSFileManager.defaultManager createDirectoryAtPath:logDirectory
+                            withIntermediateDirectories:YES
+                                             attributes:nil
+                                                  error:nil];
+    if (![NSFileManager.defaultManager fileExistsAtPath:logPath]) {
+        [NSFileManager.defaultManager createFileAtPath:logPath
+                                             contents:nil
+                                           attributes:nil];
+    }
+
+    NSString *line = [NSString stringWithFormat:@"%@ %@\n", [NSDate date], message];
+    NSFileHandle *logFile = [NSFileHandle fileHandleForWritingAtPath:logPath];
+    [logFile seekToEndOfFile];
+    [logFile writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+    [logFile closeFile];
+}
+
 static CGFloat IntersectionArea(CGRect first, CGRect second) {
     CGRect intersection = CGRectIntersection(first, second);
     if (CGRectIsNull(intersection) || CGRectIsEmpty(intersection)) {
@@ -248,6 +279,7 @@ static OSStatus HandleHotKey(EventHandlerCallRef nextHandler,
     if (status == noErr
         && identifier.signature == HotKeySignature
         && identifier.id == HotKeyIdentifier) {
+        LogMessage(@"Received global shortcut Command + Section");
         ShortcutController *controller =
             (__bridge ShortcutController *)userData;
         [controller toggleFocusedWindow];
@@ -279,7 +311,7 @@ static OSStatus HandleHotKey(EventHandlerCallRef nextHandler,
         NULL
     );
     if (handlerStatus != noErr) {
-        NSLog(@"Could not install hotkey handler: %d", handlerStatus);
+        LogMessage(@"Could not install hotkey handler: %d", handlerStatus);
         return NO;
     }
 
@@ -296,10 +328,10 @@ static OSStatus HandleHotKey(EventHandlerCallRef nextHandler,
         &_hotKey
     );
     if (hotKeyStatus != noErr) {
-        NSLog(@"Could not register Command + Section hotkey: %d", hotKeyStatus);
+        LogMessage(@"Could not register Command + Section hotkey: %d", hotKeyStatus);
         return NO;
     }
-    NSLog(@"Registered global shortcut Command + Section");
+    LogMessage(@"Registered global shortcut Command + Section");
     return YES;
 }
 
@@ -315,11 +347,13 @@ static OSStatus HandleHotKey(EventHandlerCallRef nextHandler,
 
 - (void)toggleFocusedWindow {
     if (!AXIsProcessTrusted()) {
+        LogMessage(@"Shortcut ignored: Accessibility permission is unavailable");
         return;
     }
 
     id windowObject = CopyFocusedWindowObject();
     if (windowObject == nil) {
+        LogMessage(@"Shortcut ignored: no focused window");
         return;
     }
     AXUIElementRef window = (__bridge AXUIElementRef)windowObject;
@@ -327,24 +361,29 @@ static OSStatus HandleHotKey(EventHandlerCallRef nextHandler,
     BOOL minimised = NO;
     if (CopyBooleanAttribute(window, kAXMinimizedAttribute, &minimised)
         && minimised) {
+        LogMessage(@"Shortcut ignored: focused window is minimised");
         return;
     }
     BOOL fullScreen = NO;
     if (CopyBooleanAttribute(window, FullScreenAttribute, &fullScreen)
         && fullScreen) {
+        LogMessage(@"Shortcut ignored: focused window is immersive full screen");
         return;
     }
     if (!WindowCanBeResized(window)) {
+        LogMessage(@"Shortcut ignored: focused window is not resizable");
         return;
     }
 
     CGRect currentFrame;
     if (!CopyWindowFrame(window, &currentFrame)) {
+        LogMessage(@"Shortcut ignored: focused window frame is unavailable");
         return;
     }
     NSArray<NSValue *> *screenFrames = VisibleScreenFramesInAXCoordinates();
     NSUInteger screenIndex = BestScreenIndex(currentFrame, screenFrames);
     if (screenIndex == NSNotFound) {
+        LogMessage(@"Shortcut ignored: no display is available");
         return;
     }
     CGRect maximisedFrame = screenFrames[screenIndex].rectValue;
@@ -353,7 +392,10 @@ static OSStatus HandleHotKey(EventHandlerCallRef nextHandler,
     if (FramesAreEqual(currentFrame, maximisedFrame)) {
         if (state != nil
             && SetWindowFrame(window, state.previousFrame, YES)) {
+            LogMessage(@"Restored focused window");
             [self.windowStates removeObject:state];
+        } else {
+            LogMessage(@"Focused window is already maximised; no restore frame is available");
         }
         return;
     }
@@ -365,7 +407,11 @@ static OSStatus HandleHotKey(EventHandlerCallRef nextHandler,
     }
     state.previousFrame = currentFrame;
     state.maximisedFrame = maximisedFrame;
-    SetWindowFrame(window, maximisedFrame, NO);
+    if (SetWindowFrame(window, maximisedFrame, NO)) {
+        LogMessage(@"Maximised focused window");
+    } else {
+        LogMessage(@"Could not set focused window frame");
+    }
 }
 
 @end
@@ -442,9 +488,35 @@ int main(int argc, const char *argv[]) {
             printf("%s\n", trusted ? "trusted" : "approval required");
             return trusted ? 0 : 1;
         }
+        if (argc > 1
+            && [arguments[1] isEqualToString:@"--toggle-front-window"]) {
+            [NSApplication sharedApplication];
+            [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
+            ShortcutController *controller = [[ShortcutController alloc] init];
+            [controller toggleFocusedWindow];
+            return 0;
+        }
 
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
+        NSDictionary *accessibilityOptions = @{
+            (__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES
+        };
+        BOOL accessibilityEnabled = AXIsProcessTrustedWithOptions(
+            (__bridge CFDictionaryRef)accessibilityOptions
+        );
+        LogMessage(@"Accessibility permission is %@",
+                   accessibilityEnabled ? @"enabled" : @"required");
+        if (!accessibilityEnabled) {
+            [NSTimer scheduledTimerWithTimeInterval:1.0
+                                           repeats:YES
+                                             block:^(NSTimer *timer) {
+                if (AXIsProcessTrusted()) {
+                    LogMessage(@"Accessibility permission is enabled");
+                    [timer invalidate];
+                }
+            }];
+        }
         ShortcutController *controller = [[ShortcutController alloc] init];
         if (![controller start]) {
             return 2;

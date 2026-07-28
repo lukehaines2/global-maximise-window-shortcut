@@ -6,17 +6,11 @@
     <string>com.lukehaines.global-maximise-window-shortcut</string>
     <key>ProgramArguments</key>
     <array>
-        <string>__EXECUTABLE_PATH__</string>
+        <string>/usr/bin/open</string>
+        <string>-gj</string>
+        <string>__APP_PATH__</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
-    <key>KeepAlive</key>
-    <true/>
-    <key>ProcessType</key>
-    <string>Interactive</string>
-    <key>StandardOutPath</key>
-    <string>__LOG_PATH__</string>
-    <key>StandardErrorPath</key>
-    <string>__LOG_PATH__</string>
 </dict>
 </plist>

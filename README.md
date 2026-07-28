@@ -37,8 +37,10 @@ Open the folder in Codex or another coding agent and paste
 ```
 
 The installer is idempotent and requires only Apple's Command Line Tools. It
-builds for the current Mac, installs a per-user app, and starts a LaunchAgent.
-No Homebrew dependency or third-party window manager is required.
+builds for the current Mac, preserves an identical installed app so its
+Accessibility approval remains valid, and starts it at login through macOS
+Launch Services. No Homebrew dependency or third-party window manager is
+required.
 
 ## Files installed
 

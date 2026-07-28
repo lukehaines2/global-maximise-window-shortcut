@@ -32,18 +32,22 @@ else
   fail "LaunchAgent plist is missing or invalid"
 fi
 
-SERVICE_STATE="$(
-  launchctl print "gui/$USER_ID/$LABEL" 2>/dev/null \
-    | awk -F'= ' '/^[[:space:]]*state =/ { print $2; exit }'
-)"
-if [[ "$SERVICE_STATE" == "running" ]]; then
-  pass "LaunchAgent is running"
+if launchctl print "gui/$USER_ID/$LABEL" >/dev/null 2>&1; then
+  pass "login LaunchAgent is loaded"
 else
-  fail "LaunchAgent is not running"
+  fail "login LaunchAgent is not loaded"
 fi
 
-if [[ -x "$EXECUTABLE_PATH" ]] \
-  && "$EXECUTABLE_PATH" --check-accessibility >/dev/null 2>&1; then
+if pgrep -x GlobalMaximiseWindowShortcut >/dev/null 2>&1; then
+  pass "native app process is running"
+else
+  fail "native app process is not running"
+fi
+
+if [[ -f "$LOG_PATH" ]] \
+  && grep -Eq \
+    "Accessibility permission is enabled|Maximised focused window|Restored focused window" \
+    "$LOG_PATH"; then
   pass "Accessibility permission is enabled"
 else
   fail "Accessibility permission is not enabled"

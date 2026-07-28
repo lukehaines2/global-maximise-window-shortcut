@@ -78,11 +78,9 @@ plutil -lint "$BUILD_APP/Contents/Info.plist"
 "$BUILD_EXECUTABLE" --geometry-tests
 ok "App compiled, signed, and passed geometry tests"
 
-EXECUTABLE_XML="$(xml_escape "$EXECUTABLE_PATH")"
-LOG_XML="$(xml_escape "$LOG_PATH")"
+APP_XML="$(xml_escape "$INSTALL_APP")"
 sed \
-  -e "s|__EXECUTABLE_PATH__|$EXECUTABLE_XML|g" \
-  -e "s|__LOG_PATH__|$LOG_XML|g" \
+  -e "s|__APP_PATH__|$APP_XML|g" \
   "$PLIST_TEMPLATE" > "$GENERATED_PLIST"
 plutil -lint "$GENERATED_PLIST"
 ok "LaunchAgent configuration validated"
@@ -96,21 +94,33 @@ info "Installing the per-user app and login service"
 mkdir -p "$HOME/Applications" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
 USER_ID="$(id -u)"
 launchctl bootout "gui/$USER_ID/$LABEL" >/dev/null 2>&1 || true
-if [[ -d "$INSTALL_APP" ]]; then
-  rm -rf "$INSTALL_APP"
+pkill -x GlobalMaximiseWindowShortcut >/dev/null 2>&1 || true
+if [[ -x "$EXECUTABLE_PATH" ]] \
+  && cmp -s "$BUILD_EXECUTABLE" "$EXECUTABLE_PATH" \
+  && cmp -s "$BUILD_APP/Contents/Info.plist" "$INSTALL_APP/Contents/Info.plist"; then
+  ok "Installed app is already current"
+else
+  if [[ -d "$INSTALL_APP" ]]; then
+    rm -rf "$INSTALL_APP"
+  fi
+  cp -R "$BUILD_APP" "$INSTALL_APP"
 fi
-cp -R "$BUILD_APP" "$INSTALL_APP"
 install -m 644 "$GENERATED_PLIST" "$PLIST_PATH"
 : > "$LOG_PATH"
 launchctl bootstrap "gui/$USER_ID" "$PLIST_PATH"
 launchctl kickstart -k "gui/$USER_ID/$LABEL"
-ok "Installed and started $LABEL"
+sleep 1
+if pgrep -x GlobalMaximiseWindowShortcut >/dev/null 2>&1; then
+  ok "Installed and started $LABEL"
+else
+  die "The app did not remain running. Inspect $LOG_PATH"
+fi
 
 info "Checking Accessibility permission"
-if "$EXECUTABLE_PATH" --request-accessibility; then
+if grep -q "Accessibility permission is enabled" "$LOG_PATH"; then
   ok "Accessibility is already enabled"
 else
-  printf '\nmacOS should now show an Accessibility prompt.\n'
+  printf '\nmacOS should now show an Accessibility prompt from the running app.\n'
   printf 'Enable "Global Maximise Window Shortcut" in:\n'
   printf 'System Settings > Privacy & Security > Accessibility\n'
   printf 'Then run ./verify.sh.\n'

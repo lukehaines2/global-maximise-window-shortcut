@@ -67,7 +67,8 @@ Monitoring or Full Disk Access.
 ```
 
 Every check should report `PASS`. If Accessibility was just enabled and the
-service does not respond, rerun `./install.sh` once.
+service does not respond, toggle its Accessibility entry off and on once. Do
+not rebuild or reinstall between approval and the functional test.
 
 ## 3. Functional test
 
